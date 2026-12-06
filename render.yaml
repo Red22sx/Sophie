@@ -1,0 +1,48 @@
+# Blueprint do Render: um único serviço web (a API em FastAPI também entrega o site).
+# Uso: no Render, "New +" -> "Blueprint" -> escolha este repositório.
+services:
+  - type: web
+    name: sophia
+    runtime: python
+    plan: free
+    buildCommand: |
+      pip install -r backend/requirements.txt
+      if command -v npm >/dev/null 2>&1; then
+        cp -r frontend/dist /tmp/dist.bak
+        (cd frontend && npm ci && npm run build) || { echo "Build do frontend falhou: usando frontend/dist pré-compilado"; rm -rf frontend/dist; cp -r /tmp/dist.bak frontend/dist; }
+      else
+        echo "Node não encontrado: usando frontend/dist pré-compilado"
+      fi
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # --- obrigatórias (a API recusa tudo sem a senha) ---
+      - key: SOPHIA_ACCESS_PASSWORD      # você define no painel do Render (mínimo 8 caracteres)
+        sync: false
+      - key: SOPHIA_SECRET_KEY           # gerada automaticamente; assina as sessões
+        generateValue: true
+      # --- pesquisa e IA (preencha no painel; sem elas a Sophia usa só Wikipedia/OpenAlex e não gera perfil) ---
+      - key: LLM_API_KEY
+        sync: false
+      - key: BRAVE_SEARCH_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: SOPHIA_FETCH_PAGES
+        value: "true"
+      # --- armazenamento ---
+      # No plano gratuito o disco é efêmero: banco e arquivos somem a cada deploy/reinício.
+      # Para manter os dados, use um plano pago com disco e descomente (e adicione o bloco "disk" abaixo):
+      # - key: SOPHIA_DB_URL
+      #   value: sqlite:////var/data/sophia.db
+      # - key: SOPHIA_UPLOAD_DIR
+      #   value: /var/data/uploads
+    # disk:
+    #   name: sophia-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
